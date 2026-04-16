@@ -4,6 +4,7 @@ from app.models import User
 _users: List[User] = [
     User(id=1, username="alice", password_hash="fake_hash1", email="alice@example.com", role="user"),
     User(id=2, username="bob", password_hash="fake_hash2", email="bob@example.com", role="admin"),
+    User(id=3, username="charlie", password_hash="fake_hash3", email="charlie@example.com", role="user"),
 ]
 
 def get_user_by_id(user_id: int) -> Optional[User]:
