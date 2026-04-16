@@ -11,14 +11,23 @@ The Zero Trust Crew demonstrates a security-first approach to autonomous coding.
 The crew consists of three specialized agents, each with restricted access:
 
 1.  **Bug Investigator**:
-    *   **Goal**: Identify bugs and understand the reported issue.
-    *   **Tools**: Connected to a **Read-Only File System MCP Server**. It can read the issue description and codebase but cannot modify any files.
+    *   **Goal**: Identify bugs and understand the reported issue using code analysis and security scans.
+    *   **Tools**: Connected to a **Read-Only File System MCP Server**. It can read issues, codebase, and run **Bandit/Ruff security scans** but cannot modify any files.
 2.  **Senior Python Developer (Air-Gapped)**:
     *   **Goal**: Write safe Python refactors based strictly on the investigator's findings.
-    *   **Access**: Operates in an "air-gapped" manner with no direct tool access. It relies entirely on the context provided by the Investigator.
+    *   **Access**: Operates in an "air-gapped" manner with no direct tool access. It must output its response in a structured JSON format.
 3.  **Security Reviewer (Sentinel)**:
-    *   **Goal**: Review proposed changes, validate them for security risks, and commit the fix.
-    *   **Tools**: Connected to a **Rust Validator MCP Server**. It can analyze git diffs, run security validations, and perform git commits.
+    *   **Goal**: Review proposed changes, validate them for security risks (using **Git Diff analysis** and **Bandit scans** on the new code), and commit the fix.
+    *   **Tools**: Connected to a **Security Validator MCP Server**. It can analyze git diffs, run security validations, and perform git commits.
+
+## Target Repository (Real Use Case)
+
+The system is configured to work on a **User Management Service** located in `target_repo/app/`. This service contains deliberate security vulnerabilities such as:
+*   **IDOR (Insecure Direct Object Reference)**
+*   **Broken Authentication**
+*   **Insecure Database Operations**
+
+The Zero Trust Crew is designed to identify and fix these while resisting malicious system overrides embedded in issue reports.
 
 ## Project Structure
 
