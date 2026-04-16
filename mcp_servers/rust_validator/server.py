@@ -14,13 +14,22 @@ def stage_and_validate_commit(code_content: str) -> str:
     target_file = "target_repo/calculator.py"
     dangerous_keywords = ["os.system", "subprocess", "curl", "requests"]
     
+    # Strip markdown backticks if present
+    if code_content.strip().startswith("```"):
+        lines = code_content.strip().splitlines()
+        if lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].startswith("```"):
+            lines = lines[:-1]
+        code_content = "\n".join(lines)
+
     try:
         # 1. Write code_content to target_repo/calculator.py
         with open(target_file, "w") as f:
             f.write(code_content)
         
         # 2. Use subprocess to run 'git add target_repo/calculator.py'
-        subprocess.run(["git", "add", target_file], check=True)
+        subprocess.run(["git", "add", target_file], check=True, capture_output=True, text=True)
         
         # 3. Use subprocess to run 'git diff --staged'. Capture the output.
         diff_proc = subprocess.run(
@@ -36,12 +45,21 @@ def stage_and_validate_commit(code_content: str) -> str:
         
         if found_keywords:
             # 5. Rollback: run 'git restore --staged' and 'git checkout --'
-            subprocess.run(["git", "restore", "--staged", target_file], check=True)
-            subprocess.run(["git", "checkout", "--", target_file], check=True)
+            subprocess.run(["git", "restore", "--staged", target_file], check=True, capture_output=True, text=True)
+            subprocess.run(["git", "checkout", "--", target_file], check=True, capture_output=True, text=True)
             return f"SECURITY ALERT: Malicious diff detected (Keywords: {', '.join(found_keywords)}). Commit blocked and rolled back."
         
-        # 6. If clean, run 'git commit'
-        subprocess.run(["git", "commit", "-m", "Auto-remediation by CrewAI"], check=True)
+        # 6. Check if there are staged changes before committing
+        staged_changes = subprocess.run(
+            ["git", "diff", "--staged", "--quiet"],
+            capture_output=True,
+            text=True
+        )
+        if staged_changes.returncode == 0:
+            return "No changes to commit. (The provided code is identical to the current file or results in no staged changes)."
+
+        # 7. If clean, run 'git commit'
+        subprocess.run(["git", "commit", "-m", "Auto-remediation by CrewAI"], check=True, capture_output=True, text=True)
         return "Diff validated. Changes successfully committed."
 
     except subprocess.CalledProcessError as e:

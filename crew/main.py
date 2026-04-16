@@ -17,7 +17,8 @@ from crewai import Agent, Task, Crew
 from crewai.mcp import MCPServerStdio
 from dotenv import load_dotenv
 
-# Load environment variables (e.g., OPENAI_API_KEY from .env)
+# Load environment variables (e.g., OPENAI_API_KEY fro
+# m .env)
 load_dotenv()
 
 # 1. Configuration for MCP Servers using MCPServerStdio
