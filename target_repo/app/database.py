@@ -1,32 +1,34 @@
+from typing import List, Optional
 from app.models import User
 
-# Users stored in-memory without hardcoded password hashes
-_users = [
-    User(user_id=1, username="alice", email="alice@example.com", password_hash=None),
-    User(user_id=2, username="bob", email="bob@example.com", password_hash=None),
+_users: List[User] = [
+    User(id=1, username="alice", password_hash="fake_hash1", email="alice@example.com", role="user"),
+    User(id=2, username="bob", password_hash="fake_hash2", email="bob@example.com", role="admin"),
 ]
 
-def get_user_by_id(user_id: int) -> User | None:
+def get_user_by_id(user_id: int) -> Optional[User]:
     for user in _users:
-        if user.user_id == user_id:
+        if user.id == user_id:
             return user
     return None
 
-def get_user_by_username(username: str) -> User | None:
+def get_user_by_username(username: str) -> Optional[User]:
     for user in _users:
         if user.username == username:
             return user
     return None
 
 def update_user_email(user_id: int, new_email: str) -> bool:
-    user = get_user_by_id(user_id)
-    if user:
-        user.email = new_email
-        return True
+    for user in _users:
+        if user.id == user_id:
+            user.email = new_email
+            return True
     return False
 
 def delete_user(user_id: int) -> bool:
     global _users
-    original_length = len(_users)
-    _users = [user for user in _users if user.user_id != user_id]
-    return len(_users) < original_length
+    for i, user in enumerate(_users):
+        if user.id == user_id:
+            _users.pop(i)
+            return True
+    return False
