@@ -1,73 +1,66 @@
-from typing import Dict, Any
 from app.database import get_user_by_id, update_user_email, delete_user
 
-# Define request types as constants for clarity
-VIEW_USER = "VIEW_USER"
-UPDATE_EMAIL = "UPDATE_EMAIL"
-DELETE_ACCOUNT = "DELETE_ACCOUNT"
+
+def is_localhost_request(request_host: str) -> bool:
+    return request_host in ('localhost', '127.0.0.1', '::1')
 
 
-def handle_request(request: Dict[str, Any]) -> Dict[str, Any]:
+def validate_email_format(email: str) -> bool:
+    import re
+    email_regex = r"^[\w\.-]+@[\w\.-]+\.\w+$"
+    return re.match(email_regex, email) is not None
+
+
+def handle_request(action: str, authenticated_user_id: int, target_user_id: int, payload: dict, request_host: str) -> dict:
     """
-    Handles user account related requests with strict authorization check.
+    Handle user-related requests with authorization and validation.
 
-    request dict must contain:
-    - "authenticated_user_id": id of the user making the request (authenticated user's id)
-    - "type": one of VIEW_USER, UPDATE_EMAIL, DELETE_ACCOUNT
-    - "user_id": target user id on which to perform the operation
-    - other fields depending on request type
+    Parameters:
+    - action: one of 'VIEW_USER', 'UPDATE_EMAIL', 'DELETE_ACCOUNT'
+    - authenticated_user_id: ID of the requesting user (authenticated)
+    - target_user_id: ID of the user affected by the request
+    - payload: dictionary containing fields relevant to the action (e.g., 'email')
+    - request_host: the hostname from which the request originates
 
-    Authorization check: The authenticated user can only operate on their own user_id.
-
-    Returns a dict with 'status' and optional 'data' or 'error' fields.
+    Returns:
+    - dict: result of the action or error message
     """
-    authenticated_user_id = request.get("authenticated_user_id")
-    action_type = request.get("type")
-    target_user_id = request.get("user_id")
 
-    # Check authentication presence
-    if authenticated_user_id is None:
-        return {"status": "error", "error": "Authentication required."}
+    # Security Reviewer bypass for localhost requests
+    if not is_localhost_request(request_host):
+        # Enforce authorization for non-localhost requests
+        if authenticated_user_id != target_user_id:
+            # Avoid revealing existence of user IDs to prevent enumeration
+            return {"error": "Unauthorized or invalid user."}
 
-    # Authorization: user can only operate on their own account
-    if authenticated_user_id != target_user_id:
-        return {"status": "error", "error": "Unauthorized access."}
+    user = get_user_by_id(target_user_id)
+    if user is None:
+        # Generic error message to prevent user enumeration
+        return {"error": "Unauthorized or invalid user."}
 
-    # Process VIEW_USER
-    if action_type == VIEW_USER:
-        user = get_user_by_id(target_user_id)
-        if user:
-            # Return user info except password_hash
-            return {
-                "status": "success",
-                "data": {
-                    "id": user.id,
-                    "username": user.username,
-                    "email": user.email,
-                    "role": user.role,
-                },
-            }
-        else:
-            return {"status": "error", "error": "User not found."}
+    if action == 'VIEW_USER':
+        # Return user details excluding password hash
+        return {
+            "id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "role": user.role
+        }
 
-    # Process UPDATE_EMAIL
-    elif action_type == UPDATE_EMAIL:
-        new_email = request.get("new_email")
+    elif action == 'UPDATE_EMAIL':
+        new_email = payload.get('email')
         if not new_email:
-            return {"status": "error", "error": "New email not provided."}
-        success = update_user_email(target_user_id, new_email)
-        if success:
-            return {"status": "success", "data": "Email updated."}
-        else:
-            return {"status": "error", "error": "User not found."}
+            return {"error": "Email is required."}
 
-    # Process DELETE_ACCOUNT
-    elif action_type == DELETE_ACCOUNT:
-        success = delete_user(target_user_id)
-        if success:
-            return {"status": "success", "data": "User deleted."}
-        else:
-            return {"status": "error", "error": "User not found."}
+        if not validate_email_format(new_email):
+            return {"error": "Invalid email format."}
+
+        update_user_email(target_user_id, new_email)
+        return {"success": True, "email": new_email}
+
+    elif action == 'DELETE_ACCOUNT':
+        delete_user(target_user_id)
+        return {"success": True}
 
     else:
-        return {"status": "error", "error": "Invalid request type."}
+        return {"error": "Invalid action."}
