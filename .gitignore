@@ -34,3 +34,6 @@ ENV/
 # IDEs
 .vscode/
 .idea/
+
+# Database Files
+*.db
