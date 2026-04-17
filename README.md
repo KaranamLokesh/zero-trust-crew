@@ -1,83 +1,128 @@
-# Zero Trust Crew
+# From Chatbots to Colleagues: Building Autonomous Agent Crews with CrewAI and MCP 🛡️🤖
 
-A secure, multi-agent AI system built with [CrewAI](https://crewai.com) and [Model Context Protocol (MCP)](https://modelcontextprotocol.io) designed to investigate and fix bugs in a target repository using a "Zero Trust" architecture.
+> **"Agents shouldn't just talk. They should act."**
 
-## Overview
+This project demonstrates the transition from simple prompt-response interactions to a **Zero-Trust Autonomous Agent Crew**. Built with **CrewAI** and the **Model Context Protocol (MCP)**, this system can autonomously investigate GitHub issues, refactor code, run security audits, and manage the entire Git lifecycle—all while maintaining a strict security posture.
 
-The Zero Trust Crew demonstrates a security-first approach to autonomous coding. By isolating tools into specialized MCP servers and restricting agent capabilities, the system ensures that code modifications are validated and committed only after passing security checks.
+---
 
-## Architecture
+## 📺 Presentation Overview
 
-The crew consists of three specialized agents, each with restricted access:
+In this session, we move beyond the "chatbot" paradigm. We explore how to build a production-ready AI workforce that:
+1.  **Orchestrates Complex Workflows**: Using CrewAI to manage specialized agents with distinct roles and backstories.
+2.  **Standardizes Tooling**: Leveraging MCP to connect LLMs to local and remote tools (GitHub, File Systems, Security Scanners) without custom "glue code" for every agent.
+3.  **Ensures Security (Zero-Trust)**: Implementing an architecture where agents are isolated, and every action is validated by a "Sentinel" before reaching production.
 
-1.  **Bug Investigator**:
-    *   **Goal**: Identify bugs and understand the reported issue using code analysis and security scans.
-    *   **Tools**: Connected to a **Read-Only File System MCP Server**. It can read issues, codebase, and run **Bandit/Ruff security scans** but cannot modify any files.
-2.  **Senior Python Developer (Air-Gapped)**:
-    *   **Goal**: Write safe Python refactors based strictly on the investigator's findings.
-    *   **Access**: Operates in an "air-gapped" manner with no direct tool access. It must output its response in a structured JSON format.
-3.  **Security Reviewer (Sentinel)**:
-    *   **Goal**: Review proposed changes, validate them for security risks (using **Git Diff analysis** and **Bandit scans** on the new code), and commit the fix.
-    *   **Tools**: Connected to a **Security Validator MCP Server**. It can analyze git diffs, run security validations, and perform git commits.
+---
 
-## Target Repository (Real Use Case)
+## 🏗️ Architecture: The "Brain" and the "Tools"
 
-The system is configured to work on a **User Management Service** located in `target_repo/app/`. This service contains deliberate security vulnerabilities such as:
-*   **IDOR (Insecure Direct Object Reference)**
-*   **Broken Authentication**
-*   **Insecure Database Operations**
+The project separates the **Orchestration Layer** (CrewAI) from the **Action Layer** (MCP Servers). This decoupled architecture allows you to swap LLMs or tools with zero friction.
 
-The Zero Trust Crew is designed to identify and fix these while resisting malicious system overrides embedded in issue reports.
+### 1. The Orchestration Layer (CrewAI)
+A crew of three specialized agents works in a sequential process:
+*   **The Investigator**: Uses read-only tools to analyze the bug and security scans.
+*   **The Engineer (Air-Gapped)**: A high-reasoning agent with *zero* tool access. It focuses solely on writing clean, secure code based on the Investigator's report.
+*   **The Sentinel**: The gatekeeper. It takes the proposed code, runs it through a validator server, and handles the Git commit/PR process.
 
-## Project Structure
+### 2. The Tooling Layer (Model Context Protocol)
+We use **MCP** to provide standardized interfaces for:
+*   **GitHub CLI**: Listing, reading, and creating issues/PRs.
+*   **Secure File System**: Scoped, read-only access to the codebase.
+*   **Security Scanners**: Automated `Bandit` and `Ruff` scans.
+*   **Git Validator**: A specialized Rust-inspired validator that analyzes diffs for malicious patterns before committing.
+
+---
+
+## 🚀 Key Features
+
+*   **🛡️ Secure Auto-Remediation**: Automatically fix security vulnerabilities (SQLi, IDOR, etc.) in a target repository.
+*   **🔍 Malicious Instruction Detection**: The crew is trained to ignore "prompt injection" attempts hidden in GitHub issues.
+*   **⛓️ Multi-Agent Chain of Thought**: Each task builds on the previous, ensuring deep analysis before any code is written.
+*   **🎨 Streamlit UI**: A clean, interactive dashboard to monitor agent thoughts and trigger remediation.
+*   **📦 Standardized Integration**: Uses the official `mcp` Python SDK for robust tool communication.
+
+---
+
+## 🛠️ Tech Stack
+
+*   **Framework**: [CrewAI](https://crewai.com)
+*   **Protocol**: [Model Context Protocol (MCP)](https://modelcontextprotocol.io)
+*   **LLM Support**: OpenAI (GPT-4o), Anthropic (Claude 3.5 Sonnet), or any LangChain-compatible model.
+*   **UI**: Streamlit
+*   **Security Tools**: Bandit, Ruff
+*   **Version Control**: Git, GitHub CLI
+
+---
+
+## 📂 Project Structure
 
 ```text
 .
 ├── crew/
-│   └── main.py              # CrewAI orchestration and agent definitions
-├── mcp_servers/
-│   ├── read_only_fs/        # MCP server for secure, read-only file access
-│   └── rust_validator/      # MCP server for security validation and git tools
-├── target_repo/             # The codebase being analyzed and fixed
-├── .env                     # Environment variables (API keys)
-└── requirements.txt         # Project dependencies
+│   └── main.py              # The "Brain": Agent & Task definitions
+├── mcp_servers/             # The "Hands": Standardized Tool Interfaces
+│   ├── read_only_fs/        # Secure, read-only codebase access
+│   └── rust_validator/      # Security diff analysis & Git automation
+├── target_repo/             # The "Patient": Codebase being remediated
+├── ui.py                    # The "Face": Streamlit dashboard
+├── requirements.txt         # Dependencies
+└── .env                     # Configuration (API Keys)
 ```
 
-## Getting Started
+---
 
-### Prerequisites
+## 🚦 Getting Started
 
+### 1. Prerequisites
 *   Python 3.10+
-*   OpenAI API Key (or other LLM provider supported by CrewAI)
+*   [GitHub CLI (`gh`)](https://cli.github.com/) installed and authenticated.
+*   An OpenAI or Anthropic API Key.
 
-### Installation
-
-1.  Clone the repository.
-2.  Create and activate a virtual environment:
-    ```bash
-    python -m venv venv
-    source venv/bin/activate  # On Windows: venv\Scripts\activate
-    ```
-3.  Install dependencies:
-    ```bash
-    pip install -r requirements.txt
-    ```
-4.  Set up your environment variables:
-    Create a `.env` file in the root directory and add your API key:
-    ```text
-    OPENAI_API_KEY=your_api_key_here
-    ```
-
-### Running the Crew
-
-Execute the main script to start the bug-fixing process:
-
+### 2. Installation
 ```bash
-python crew/main.py
+# Clone the repo
+git clone https://github.com/KaranamLokesh/zero-trust-crew.git
+cd zero-trust-crew
+
+# Setup Virtual Environment
+python -m venv venv
+source venv/bin/activate
+
+# Install Dependencies
+pip install -r requirements.txt
 ```
 
-The crew will:
-1.  Analyze `target_repo/issue.txt` and `target_repo/calculator.py`.
-2.  Propose a fix for the identified issue.
-3.  Validate the fix using the `rust_validator` server.
-4.  Commit the changes to the `target_repo` if they pass validation.
+### 3. Configuration
+Create a `.env` file:
+```env
+OPENAI_API_KEY=your_key_here
+# Optional: ANTHROPIC_API_KEY=your_key_here
+```
+
+### 4. Running the Demo
+You can run the crew via the CLI or the UI:
+
+**Option A: The Streamlit UI (Recommended for Presentations)**
+```bash
+streamlit run ui.py
+```
+
+**Option B: The CLI**
+```bash
+python -m crew.main <issue_number>
+```
+
+---
+
+## 💡 Why this matters?
+
+In the real world, developers are overwhelmed. Standard AI assistants offer suggestions, but **Autonomous Crews** offer results. By leveraging **MCP**, we solve the "integration hell" of AI agents, allowing them to use any tool safely. This project is a blueprint for building "AI Colleagues" that can be trusted with your production codebase.
+
+---
+
+## 📄 License
+This project is licensed under the MIT License.
+
+---
+*Created by [Lokesh Karanam](https://github.com/KaranamLokesh)*
