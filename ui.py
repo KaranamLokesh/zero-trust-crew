@@ -4,13 +4,73 @@ import asyncio
 import sys
 import pandas as pd
 from io import StringIO
-from crew.main import read_only_fs_server, run_crew, run_pr_crew
-from crew.storage import log_remediation, get_last_remediation, get_all_history
+import importlib
 
-st.set_page_config(page_title="Zero-Trust Crew UI", layout="wide")
+# Force reload of crew.main to pick up class changes
+import crew.main
+importlib.reload(crew.main)
 
-st.title("🛡️ Zero-Trust Crew: Auto-Remediation")
-st.markdown("Secure agent crew for fixing bugs and addressing PR feedback.")
+from crew.main import read_only_fs_server, rust_validator_server, run_crew, run_pr_crew
+from crew.storage import (
+    log_remediation, 
+    get_last_remediation, 
+    get_all_history, 
+    get_projects, 
+    register_project, 
+    delete_project
+)
+
+st.set_page_config(page_title="Zero-Trust Crew Hub", layout="wide")
+
+st.title("🛡️ Zero-Trust Crew: SecOps Hub")
+st.markdown("Standalone security orchestration for multiple repositories.")
+
+# --- Sidebar: Project Registry ---
+st.sidebar.header("📁 Project Registry")
+
+projects = get_projects()
+project_names = [p['name'] for p in projects]
+
+if not projects:
+    st.sidebar.warning("No projects registered. Add one below.")
+    selected_project_name = None
+else:
+    selected_project_name = st.sidebar.selectbox("Active Workspace", options=project_names)
+
+# Register New Project
+with st.sidebar.expander("➕ Register New Project"):
+    new_name = st.text_input("Project Nickname (e.g., 'Payment API')")
+    new_path = st.text_input("Local Path", value="target_repo")
+    new_github = st.text_input("GitHub Repo (user/repo)")
+    if st.button("Register"):
+        if new_name and new_path and new_github:
+            register_project(new_name, new_path, new_github)
+            st.success(f"Registered {new_name}")
+            st.rerun()
+        else:
+            st.error("All fields required.")
+
+# Active Project Config
+if selected_project_name:
+    active_project = next(p for p in projects if p['name'] == selected_project_name)
+    repo_path = active_project['local_path']
+    github_repo = active_project['github_repo']
+    
+    st.sidebar.info(f"📍 **Path:** `{repo_path}`\n\n🐙 **Repo:** `{github_repo}`")
+    
+    if st.sidebar.button("🗑️ Delete Project"):
+        delete_project(selected_project_name)
+        st.rerun()
+else:
+    st.info("Please register or select a project in the sidebar to begin.")
+    st.stop()
+
+def update_servers():
+    read_only_fs_server.set_repo_config(repo_path, github_repo)
+    rust_validator_server.set_repo_config(repo_path, github_repo)
+
+# Update servers initially
+update_servers()
 
 # Helper to capture and stream logs to Streamlit
 class StreamToContainer:
@@ -28,6 +88,7 @@ class StreamToContainer:
 
 # Helper to run async MCP calls
 def call_mcp(tool_name, args=None):
+    update_servers()
     return read_only_fs_server.call(tool_name, args)
 
 # Fetch Issues and PRs
@@ -79,10 +140,22 @@ with tab1:
             st.subheader(f"Issue #{selected_issue['number']}: {selected_issue['title']}")
             
             # Check Registry for persistent history
-            last_run = get_last_remediation("issue", str(selected_issue['number']))
+            last_run = get_last_remediation("issue", str(selected_issue['number']), project_name=selected_project_name)
             if last_run:
                 st.info(f"✅ **Registry Record Found:** Last remediation attempt on {last_run['timestamp']}. Status: `{last_run['status']}`")
                 with st.expander("📄 See Last Persistent Report", expanded=False):
+                    if last_run.get('evaluation'):
+                        st.markdown("#### 📊 Last Workflow Evaluation")
+                        try:
+                            eval_data = json.loads(last_run['evaluation'])
+                            c1, c2, c3 = st.columns(3)
+                            c1.metric("Security", f"{eval_data.get('security_score', 'N/A')}/10")
+                            c2.metric("Logic", f"{eval_data.get('logic_score', 'N/A')}/10")
+                            c3.metric("Efficiency", f"{eval_data.get('efficiency_score', 'N/A')}/10")
+                        except:
+                            pass
+                    
+                    st.markdown("#### 📝 Last Report")
                     st.markdown(last_run['report'])
                     if last_run['logs']:
                         st.markdown("---")
@@ -103,8 +176,10 @@ with tab1:
 
                 try:
                     with st.status("Agents are working...", expanded=True) as status:
-                        result = run_crew(str(selected_issue['number']))
-                        st.session_state.result = result
+                        update_servers()
+                        result_dict = run_crew(str(selected_issue['number']))
+                        st.session_state.result = result_dict["report"]
+                        st.session_state.evaluation = result_dict["evaluation"]
                         st.session_state.running = False
                         
                         # Log to Persistent Registry
@@ -112,20 +187,34 @@ with tab1:
                             task_type="issue",
                             task_id=str(selected_issue['number']),
                             status="SUCCESS",
-                            report=str(result),
-                            logs=streamer.text
+                            project_name=selected_project_name,
+                            report=str(result_dict["report"]),
+                            logs=streamer.text,
+                            evaluation=str(result_dict["evaluation"])
                         )
                         status.update(label="Work Complete & Registered!", state="complete", expanded=False)
                 except Exception as e:
                     st.error(f"Error: {str(e)}")
                     st.session_state.running = False
-                    log_remediation("issue", str(selected_issue['number']), "ERROR", logs=str(e))
+                    log_remediation("issue", str(selected_issue['number']), "ERROR", project_name=selected_project_name, logs=str(e))
                 finally:
                     sys.stdout = old_stdout
 
             if "result" in st.session_state and st.session_state.get("current_task") == ("issue", selected_issue['number']):
                 st.markdown("### 📝 Final Report")
                 st.markdown(str(st.session_state.result))
+                
+                if "evaluation" in st.session_state:
+                    with st.expander("📊 Agent Workflow Evaluation", expanded=True):
+                        try:
+                            eval_data = json.loads(st.session_state.evaluation)
+                            c1, c2, c3 = st.columns(3)
+                            c1.metric("Security Score", f"{eval_data.get('security_score', 'N/A')}/10")
+                            c2.metric("Logic Score", f"{eval_data.get('logic_score', 'N/A')}/10")
+                            c3.metric("Efficiency Score", f"{eval_data.get('efficiency_score', 'N/A')}/10")
+                            st.write(f"**Summary:** {eval_data.get('summary', 'No summary provided.')}")
+                        except:
+                            st.code(st.session_state.evaluation)
 
 with tab2:
     col1, col2 = st.columns([1, 2])
@@ -148,11 +237,27 @@ with tab2:
             st.markdown(f"**Branch:** `{selected_pr['headRefName']}` | [View on GitHub]({selected_pr['url']})")
             
             # Check Registry for persistent history
-            last_pr_run = get_last_remediation("pr", str(selected_pr['number']))
+            last_pr_run = get_last_remediation("pr", str(selected_pr['number']), project_name=selected_project_name)
             if last_pr_run:
                 st.info(f"✅ **Registry Record Found:** Last revision attempt on {last_pr_run['timestamp']}. Status: `{last_pr_run['status']}`")
                 with st.expander("📄 See Last Persistent Report", expanded=False):
+                    if last_pr_run.get('evaluation'):
+                        st.markdown("#### 📊 Last Workflow Evaluation")
+                        try:
+                            eval_data = json.loads(last_pr_run['evaluation'])
+                            c1, c2, c3 = st.columns(3)
+                            c1.metric("Security", f"{eval_data.get('security_score', 'N/A')}/10")
+                            c2.metric("Logic", f"{eval_data.get('logic_score', 'N/A')}/10")
+                            c3.metric("Efficiency", f"{eval_data.get('efficiency_score', 'N/A')}/10")
+                        except:
+                            pass
+                    
+                    st.markdown("#### 📝 Last Report")
                     st.markdown(last_pr_run['report'])
+                    if last_pr_run['logs']:
+                        st.markdown("---")
+                        st.markdown("**Logs:**")
+                        st.code(last_pr_run['logs'])
 
             with st.expander("Latest Comments", expanded=True):
                 comments = call_mcp("read_pr_comments", {"pr_number": str(selected_pr['number'])})
@@ -168,8 +273,10 @@ with tab2:
 
                 try:
                     with st.status("Agents are revising PR...", expanded=True) as status:
-                        result = run_pr_crew(str(selected_pr['number']), selected_pr['headRefName'])
-                        st.session_state.pr_result = result
+                        update_servers()
+                        result_dict = run_pr_crew(str(selected_pr['number']), selected_pr['headRefName'])
+                        st.session_state.pr_result = result_dict["report"]
+                        st.session_state.pr_evaluation = result_dict["evaluation"]
                         st.session_state.running = False
                         
                         # Log to Persistent Registry
@@ -177,20 +284,34 @@ with tab2:
                             task_type="pr",
                             task_id=str(selected_pr['number']),
                             status="SUCCESS",
-                            report=str(result),
-                            logs=streamer.text
+                            project_name=selected_project_name,
+                            report=str(result_dict["report"]),
+                            logs=streamer.text,
+                            evaluation=str(result_dict["evaluation"])
                         )
                         status.update(label="PR Updated & Registered!", state="complete", expanded=False)
                 except Exception as e:
                     st.error(f"Error: {str(e)}")
                     st.session_state.running = False
-                    log_remediation("pr", str(selected_pr['number']), "ERROR", logs=str(e))
+                    log_remediation("pr", str(selected_pr['number']), "ERROR", project_name=selected_project_name, logs=str(e))
                 finally:
                     sys.stdout = old_stdout
 
             if "pr_result" in st.session_state and st.session_state.get("current_task") == ("pr", selected_pr['number']):
                 st.markdown("### 📝 Final Report")
                 st.markdown(str(st.session_state.pr_result))
+                
+                if "pr_evaluation" in st.session_state:
+                    with st.expander("📊 Agent Workflow Evaluation", expanded=True):
+                        try:
+                            eval_data = json.loads(st.session_state.pr_evaluation)
+                            c1, c2, c3 = st.columns(3)
+                            c1.metric("Security Score", f"{eval_data.get('security_score', 'N/A')}/10")
+                            c2.metric("Logic Score", f"{eval_data.get('logic_score', 'N/A')}/10")
+                            c3.metric("Efficiency Score", f"{eval_data.get('efficiency_score', 'N/A')}/10")
+                            st.write(f"**Summary:** {eval_data.get('summary', 'No summary provided.')}")
+                        except:
+                            st.code(st.session_state.pr_evaluation)
 
 with tab3:
     st.subheader("🚨 Security & Quality Scan Results")
@@ -236,9 +357,9 @@ with tab3:
 
 with tab4:
     st.subheader("📜 Remediation Registry History")
-    history = get_all_history()
+    history = get_all_history(project_name=selected_project_name)
     if not history:
-        st.write("No remediation history found in registry.")
+        st.write(f"No remediation history found for project '{selected_project_name}'.")
     else:
         history_df = pd.DataFrame(history)
         # Select key columns for display
@@ -251,6 +372,19 @@ with tab4:
         selected_entry = entry_options[selected_entry_label]
         
         st.markdown(f"**Status:** `{selected_entry['status']}` | **Task:** {selected_entry['task_type']} #{selected_entry['task_id']}")
+        
+        if selected_entry.get('evaluation'):
+            with st.expander("📊 Agent Workflow Evaluation", expanded=True):
+                try:
+                    eval_data = json.loads(selected_entry['evaluation'])
+                    c1, c2, c3 = st.columns(3)
+                    c1.metric("Security Score", f"{eval_data.get('security_score', 'N/A')}/10")
+                    c2.metric("Logic Score", f"{eval_data.get('logic_score', 'N/A')}/10")
+                    c3.metric("Efficiency Score", f"{eval_data.get('efficiency_score', 'N/A')}/10")
+                    st.write(f"**Summary:** {eval_data.get('summary', 'No summary provided.')}")
+                except:
+                    st.code(selected_entry['evaluation'])
+
         with st.expander("📄 View Full Report from Registry", expanded=True):
             st.markdown(selected_entry['report'])
         with st.expander("🛠️ View Execution Logs", expanded=False):
