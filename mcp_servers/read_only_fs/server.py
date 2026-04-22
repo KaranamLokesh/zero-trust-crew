@@ -6,8 +6,12 @@ from mcp.server.fastmcp import FastMCP
 # Initialize the MCP server named 'ReadOnlyFS'
 mcp = FastMCP("ReadOnlyFS")
 
+# Configuration from environment variables
+REPO_PATH = os.environ.get("REPO_PATH", "target_repo")
+GITHUB_REPO = os.environ.get("GITHUB_REPO", "KaranamLokesh/zero-trust-crew")
+
 @mcp.tool()
-def list_issues(repo: str = "KaranamLokesh/zero-trust-crew") -> str:
+def list_issues(repo: str = GITHUB_REPO) -> str:
     """Lists open GitHub issues using the gh CLI."""
     try:
         result = subprocess.run(
@@ -23,7 +27,7 @@ def list_issues(repo: str = "KaranamLokesh/zero-trust-crew") -> str:
         return f"Error: {str(e)}"
 
 @mcp.tool()
-def list_bot_prs(repo: str = "KaranamLokesh/zero-trust-crew") -> str:
+def list_bot_prs(repo: str = GITHUB_REPO) -> str:
     """Lists open Pull Requests created by the bot using the gh CLI."""
     try:
         # We filter by PRs that have 'fix-issue-' in their head branch name or are authored by @me
@@ -40,7 +44,7 @@ def list_bot_prs(repo: str = "KaranamLokesh/zero-trust-crew") -> str:
         return f"Error: {str(e)}"
 
 @mcp.tool()
-def read_pr_comments(pr_number: str, repo: str = "KaranamLokesh/zero-trust-crew") -> str:
+def read_pr_comments(pr_number: str, repo: str = GITHUB_REPO) -> str:
     """
     Reads all review comments and general comments for a PR.
     Includes the diff hunk (context) for review comments to help the agent understand exactly what code is being discussed.
@@ -89,7 +93,7 @@ def read_pr_comments(pr_number: str, repo: str = "KaranamLokesh/zero-trust-crew"
         return f"Error: {str(e)}"
 
 @mcp.tool()
-def read_pr_diff(pr_number: str, repo: str = "KaranamLokesh/zero-trust-crew") -> str:
+def read_pr_diff(pr_number: str, repo: str = GITHUB_REPO) -> str:
     """Reads the full diff of a Pull Request."""
     try:
         result = subprocess.run(
@@ -105,7 +109,7 @@ def read_pr_diff(pr_number: str, repo: str = "KaranamLokesh/zero-trust-crew") ->
         return f"Error: {str(e)}"
 
 @mcp.tool()
-def read_issue(issue_number: str, repo: str = "KaranamLokesh/zero-trust-crew") -> str:
+def read_issue(issue_number: str, repo: str = GITHUB_REPO) -> str:
     """Reads a GitHub issue description using the gh CLI."""
     try:
         result = subprocess.run(
@@ -123,36 +127,37 @@ def read_issue(issue_number: str, repo: str = "KaranamLokesh/zero-trust-crew") -
 
 @mcp.tool()
 def read_codebase() -> str:
-    """Reads all files in the target_repo directory recursively."""
+    """Reads all files in the REPO_PATH directory recursively."""
     try:
-        repo_path = "target_repo"
         codebase = {}
-        for root, dirs, files in os.walk(repo_path):
-            # Skip .git directory
-            if ".git" in dirs:
-                dirs.remove(".git")
+        for root, dirs, files in os.walk(REPO_PATH):
+            # Skip hidden directories and __pycache__
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__pycache__"]
 
             for file in files:
-                if file.endswith(".bak"):
+                if file.endswith((".bak", ".pyc", ".db", ".png", ".jpg", ".jpeg", ".gif", ".ico")):
                     continue
-                file_path = os.path.relpath(os.path.join(root, file), repo_path)
-                with open(os.path.join(root, file), "r", encoding="utf-8") as f:
-                    codebase[file_path] = f.read()
+                file_path = os.path.relpath(os.path.join(root, file), REPO_PATH)
+                try:
+                    with open(os.path.join(root, file), "r", encoding="utf-8", errors="ignore") as f:
+                        codebase[file_path] = f.read()
+                except Exception as file_err:
+                    codebase[file_path] = f"Error reading file: {str(file_err)}"
         return "\n".join([f"--- FILE: {path} ---\n{content}" for path, content in codebase.items()])
     except Exception as e:
         return f"Error reading codebase: {str(e)}"
 
 @mcp.tool()
 def scan_codebase() -> str:
-    """Runs bandit and ruff on the target_repo/ codebase to identify security vulnerabilities and code quality issues."""
+    """Runs bandit and ruff on the REPO_PATH codebase to identify security vulnerabilities and code quality issues."""
     try:
         bandit_result = subprocess.run(
-            ["bandit", "-r", "target_repo", "-f", "txt"],
+            ["bandit", "-r", REPO_PATH, "-f", "txt"],
             capture_output=True,
             text=True
         )
         ruff_result = subprocess.run(
-            ["ruff", "check", "target_repo"],
+            ["ruff", "check", REPO_PATH],
             capture_output=True,
             text=True
         )
@@ -162,11 +167,11 @@ def scan_codebase() -> str:
 
 @mcp.tool()
 def scan_codebase_json() -> str:
-    """Runs bandit and ruff on the target_repo/ codebase and returns structured JSON for dashboarding."""
+    """Runs bandit and ruff on the REPO_PATH codebase and returns structured JSON for dashboarding."""
     try:
         # Run Bandit with JSON output
         bandit_result = subprocess.run(
-            ["bandit", "-r", "target_repo", "-f", "json"],
+            ["bandit", "-r", REPO_PATH, "-f", "json"],
             capture_output=True,
             text=True
         )
@@ -174,7 +179,7 @@ def scan_codebase_json() -> str:
 
         # Run Ruff with JSON output
         ruff_result = subprocess.run(
-            ["ruff", "check", "target_repo", "--format", "json"],
+            ["ruff", "check", REPO_PATH, "--output-format", "json"],
             capture_output=True,
             text=True
         )
